@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --primary: #5B4FE9;
+    --primary-soft: #EEF0FF;
+    --canvas-bg: #F5F6FA;
+    --surface: #FFFFFF;
+    --border-color: #E6E8F0;
+    --text-main: #1E202C;
+    --text-muted: #6E7180;
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: #F5F6FA;
+    color: #1E202C;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+}
