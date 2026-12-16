@@ -7,6 +7,7 @@ import {
   Calendar,
   Users,
   BarChart3,
+  ShieldCheck,
   Settings,
   Search,
   Bell,
@@ -14,7 +15,9 @@ import {
   Menu,
   X,
   Sparkles,
+  LogOut,
 } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
 
 const navItems = [
   { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
@@ -22,13 +25,31 @@ const navItems = [
   { name: 'Tasks', path: '/tasks', icon: CheckSquare },
   { name: 'Calendar', path: '/calendar', icon: Calendar },
   { name: 'Team', path: '/team', icon: Users },
-  { name: 'Reports', path: '/dashboard', icon: BarChart3 },
+  { name: 'Reports', path: '/reports', icon: BarChart3 },
+  { name: 'Admin Panel', path: '/admin', icon: ShieldCheck },
   { name: 'Settings', path: '/settings', icon: Settings },
 ];
 
 export default function AppShell({ children, pageTitle = 'Dashboard' }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [signOutError, setSignOutError] = useState('');
   const location = useLocation();
+  const { profile, signOut } = useAuth();
+  const initials = (profile?.full_name || profile?.email || 'U')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join('');
+
+  const handleSignOut = async () => {
+    setSignOutError('');
+    try {
+      await signOut();
+    } catch (error) {
+      setSignOutError(error.message || 'Unable to sign out.');
+    }
+  };
 
   const SidebarContent = ({ onClose }) => (
     <div className="flex h-full flex-col justify-between bg-white px-4 py-5 border-r border-[#E6E8F0]">
@@ -58,7 +79,9 @@ export default function AppShell({ children, pageTitle = 'Dashboard' }) {
 
         {/* Navigation Links */}
         <nav className="space-y-1">
-          {navItems.map((item) => {
+          {navItems
+            .filter((item) => item.name !== 'Admin Panel' || profile?.role === 'Admin')
+            .map((item) => {
             const Icon = item.icon;
             const isActive = location.pathname === item.path && item.name === pageTitle;
             return (
@@ -76,7 +99,7 @@ export default function AppShell({ children, pageTitle = 'Dashboard' }) {
                 <span>{item.name}</span>
               </Link>
             );
-          })}
+            })}
         </nav>
       </div>
 
@@ -147,19 +170,35 @@ export default function AppShell({ children, pageTitle = 'Dashboard' }) {
             <button className="hidden sm:inline-flex rounded-xl p-2 text-[#6E7180] hover:bg-[#F5F6FA] transition cursor-pointer">
               <HelpCircle className="w-4 h-4" />
             </button>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              aria-label="Sign out"
+              title="Sign out"
+              className="rounded-xl p-2 text-[#6E7180] transition hover:bg-[#F5F6FA] hover:text-[#5B4FE9]"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
             <Link
               to="/profile"
               className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-full hover:bg-[#F5F6FA] transition"
             >
               <div className="h-8 w-8 rounded-full bg-[#EEF0FF] text-[#5B4FE9] font-bold text-xs flex items-center justify-center border border-[#5B4FE9]/20">
-                RK
+                {initials}
               </div>
             </Link>
           </div>
         </header>
 
         {/* Page Body */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-7">{children}</main>
+        <main className="flex-1 p-4 sm:p-6 lg:p-7">
+          {signOutError && (
+            <p role="alert" className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+              {signOutError}
+            </p>
+          )}
+          {children}
+        </main>
       </div>
     </div>
   );

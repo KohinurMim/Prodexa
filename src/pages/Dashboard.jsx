@@ -1,5 +1,5 @@
 import React from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
   FolderKanban,
   Activity,
@@ -18,6 +18,7 @@ import {
   CartesianGrid,
 } from 'recharts';
 import AppShell from '../layouts/AppShell';
+import { useAuth } from '../contexts/AuthContext';
 import {
   dashboardStats,
   projectProgressSeries,
@@ -39,8 +40,8 @@ const statStyles = {
 };
 
 export default function Dashboard() {
-  const location = useLocation();
-  const rawName = location.state?.userName || 'Rubaiya';
+  const { profile } = useAuth();
+  const rawName = profile?.full_name || 'there';
   const firstName = rawName.split(' ')[0];
 
   const overallProgress = 68;

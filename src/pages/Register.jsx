@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { User, Mail, Lock, GitBranch } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
 
 const nameRegex = /^[A-Za-z\s.'-]{2,60}$/;
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -14,7 +15,10 @@ export default function Register() {
     confirmPassword: '',
   });
   const [errors, setErrors] = useState({});
+  const [message, setMessage] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const navigate = useNavigate();
+  const { configured, signUp, signInWithOAuth } = useAuth();
 
   const validateForm = () => {
     const newErrors = {};
@@ -52,13 +56,38 @@ export default function Register() {
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!validateForm()) return;
 
-    navigate('/dashboard', {
-      state: { userName: form.fullName.trim() },
-    });
+    setMessage('');
+    setIsSubmitting(true);
+    try {
+      const { session } = await signUp({
+        email: form.workEmail.trim(),
+        password: form.password,
+        fullName: form.fullName.trim(),
+      });
+
+      if (session) {
+        navigate('/dashboard', { replace: true });
+      } else {
+        setMessage('Account created. Check your email to confirm your address before signing in.');
+      }
+    } catch (error) {
+      setMessage(error.message || 'Unable to create your account. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleOAuth = async (provider) => {
+    setMessage('');
+    try {
+      await signInWithOAuth(provider);
+    } catch (error) {
+      setMessage(error.message || `Unable to sign up with ${provider}.`);
+    }
   };
 
   const clearFieldError = (field) => {
@@ -95,6 +124,12 @@ export default function Register() {
           <p className="text-sm text-[#6E7180] mb-6">
             Start your productive journey
           </p>
+
+          {!configured && (
+            <p role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs leading-relaxed text-amber-800">
+              Configure VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env.local to enable authentication.
+            </p>
+          )}
 
           <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
             <div>
@@ -205,11 +240,18 @@ export default function Register() {
 
             <button
               type="submit"
-              className="w-full rounded-xl bg-[#5B4FE9] py-2.5 text-sm font-semibold text-white hover:bg-[#4A3ED6] transition shadow-sm cursor-pointer mt-1"
+              disabled={isSubmitting}
+              className="w-full rounded-xl bg-[#5B4FE9] py-2.5 text-sm font-semibold text-white hover:bg-[#4A3ED6] transition shadow-sm cursor-pointer mt-1 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              Create Account
+              {isSubmitting ? 'Creating account...' : 'Create Account'}
             </button>
           </form>
+
+          {message && (
+            <p role="status" className="mt-3 rounded-lg bg-[#F5F6FA] px-3 py-2 text-xs text-[#6E7180]">
+              {message}
+            </p>
+          )}
 
           <div className="my-4 flex items-center gap-3 text-xs text-[#6E7180]">
             <div className="h-px flex-1 bg-[#E6E8F0]" />
@@ -220,7 +262,8 @@ export default function Register() {
           <div className="grid grid-cols-2 gap-3">
             <button
               type="button"
-              onClick={() => navigate('/dashboard')}
+              onClick={() => handleOAuth('google')}
+              disabled={isSubmitting}
               className="flex items-center justify-center gap-2 rounded-xl border border-[#E6E8F0] bg-white py-2 text-xs font-semibold text-[#1E202C] hover:bg-[#F5F6FA] transition cursor-pointer"
             >
               <span className="font-bold text-[#5B4FE9]">G</span>
@@ -228,7 +271,8 @@ export default function Register() {
             </button>
             <button
               type="button"
-              onClick={() => navigate('/dashboard')}
+              onClick={() => handleOAuth('github')}
+              disabled={isSubmitting}
               className="flex items-center justify-center gap-2 rounded-xl border border-[#E6E8F0] bg-white py-2 text-xs font-semibold text-[#1E202C] hover:bg-[#F5F6FA] transition cursor-pointer"
             >
               <GitBranch className="w-4 h-4" />

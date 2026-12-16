@@ -11,7 +11,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import AppShell from '../layouts/AppShell';
-import { getCurrentUser, updateCurrentUser } from '../services/prodexaApi';
+import { useAuth } from '../contexts/AuthContext';
 
 const settingSections = [
   { name: 'Account', icon: UserRound },
@@ -51,12 +51,14 @@ function PreferenceToggle({ label, description, defaultChecked = false }) {
 }
 
 export default function Settings() {
-  const currentUser = getCurrentUser();
+  const { profile, updateProfile, requestPasswordReset } = useAuth();
   const [activeSection, setActiveSection] = useState('Account');
-  const [name, setName] = useState(currentUser.name);
-  const [email, setEmail] = useState(currentUser.email);
+  const [name, setName] = useState(profile.full_name);
+  const [email] = useState(profile.email);
   const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const [showPasswordForm, setShowPasswordForm] = useState(false);
+  const [passwordResetMessage, setPasswordResetMessage] = useState('');
   const [photo, setPhoto] = useState('');
 
   const initials = (name || 'RK')
@@ -66,11 +68,27 @@ export default function Settings() {
     .map((part) => part[0].toUpperCase())
     .join('');
 
-  const saveAccount = (event) => {
+  const saveAccount = async (event) => {
     event.preventDefault();
-    if (!name.trim() || !email.trim()) return;
-    updateCurrentUser({ name: name.trim(), email: email.trim() });
-    setSaved(true);
+    if (!name.trim()) return;
+    setSaved(false);
+    setSaveError('');
+    try {
+      await updateProfile({ full_name: name.trim() });
+      setSaved(true);
+    } catch (error) {
+      setSaveError(error.message || 'Unable to save account settings.');
+    }
+  };
+
+  const sendPasswordReset = async () => {
+    setPasswordResetMessage('');
+    try {
+      await requestPasswordReset(email);
+      setPasswordResetMessage('If this email belongs to an account, a password reset link will be sent.');
+    } catch (error) {
+      setPasswordResetMessage(error.message || 'Unable to request a password reset.');
+    }
   };
 
   const handlePhotoChange = (event) => {
@@ -137,6 +155,11 @@ export default function Settings() {
                     Account settings saved.
                   </div>
                 )}
+                {saveError && (
+                  <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700">
+                    {saveError}
+                  </div>
+                )}
                 <form
                   onSubmit={saveAccount}
                   className="rounded-2xl border border-[#E6E8F0] bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-6"
@@ -188,16 +211,12 @@ export default function Settings() {
                       />
                     </label>
                     <label className="block text-xs font-semibold text-[#323444]">
-                      Email Address
+                      Email Address (managed by Supabase Auth)
                       <input
                         type="email"
                         value={email}
-                        onChange={(event) => {
-                          setEmail(event.target.value);
-                          setSaved(false);
-                        }}
-                        required
-                        className="mt-1.5 w-full rounded-lg border border-[#E6E8F0] bg-[#FAFBFD] px-3 py-2.5 text-xs font-normal text-[#1E202C] outline-none transition focus:border-[#5B4FE9] focus:bg-white"
+                        readOnly
+                        className="mt-1.5 w-full rounded-lg border border-[#E6E8F0] bg-[#F5F6FA] px-3 py-2.5 text-xs font-normal text-[#6E7180] outline-none"
                       />
                     </label>
                   </div>
@@ -234,9 +253,21 @@ export default function Settings() {
                     </button>
                   </div>
                   {showPasswordForm && (
-                    <div className="mt-4 rounded-xl border border-[#F0F1F6] bg-[#FAFBFD] p-3 text-xs text-[#6E7180]">
+                    <div className="mt-4 rounded-xl border border-[#F0F1F6] bg-[#FAFBFD] p-3">
                       <LockKeyhole className="mb-2 h-4 w-4 text-[#5B4FE9]" />
-                      Password updates are managed by your account administrator.
+                      <p className="text-xs text-[#6E7180]">
+                        We&apos;ll email you a secure link to choose a new password.
+                      </p>
+                      {passwordResetMessage && (
+                        <p role="status" className="mt-2 text-xs text-[#5B4FE9]">{passwordResetMessage}</p>
+                      )}
+                      <button
+                        type="button"
+                        onClick={sendPasswordReset}
+                        className="mt-3 rounded-lg bg-[#5B4FE9] px-3 py-2 text-[10px] font-semibold text-white hover:bg-[#4A3ED6]"
+                      >
+                        Send password reset link
+                      </button>
                     </div>
                   )}
                 </section>

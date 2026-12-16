@@ -1,22 +1,19 @@
 import React, { useState } from 'react';
 import { ShieldCheck, Mail, User, Briefcase, CheckCircle2 } from 'lucide-react';
 import AppShell from '../layouts/AppShell';
-import {
-  USER_ROLES,
-  getCurrentUser,
-  updateCurrentUser,
-} from '../services/prodexaApi';
+import { useAuth } from '../contexts/AuthContext';
 
 export default function Profile() {
-  const initial = getCurrentUser();
+  const { profile, updateProfile } = useAuth();
   const [formData, setFormData] = useState({
-    name: initial.name,
-    email: initial.email,
-    role: initial.role,
-    workspaceName: initial.workspaceName,
-    bio: initial.bio,
+    name: profile.full_name,
+    email: profile.email,
+    role: profile.role,
+    workspaceName: profile.workspace_name,
+    bio: profile.bio,
   });
   const [savedBanner, setSavedBanner] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -24,18 +21,22 @@ export default function Profile() {
     if (savedBanner) setSavedBanner(false);
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!formData.name.trim() || !formData.email.trim()) return;
 
-    updateCurrentUser({
-      name: formData.name.trim(),
-      email: formData.email.trim(),
-      role: formData.role,
-      workspaceName: formData.workspaceName.trim() || 'Prodexa Workspace',
-      bio: formData.bio.trim(),
-    });
-    setSavedBanner(true);
+    setSavedBanner(false);
+    setErrorMessage('');
+    try {
+      await updateProfile({
+        full_name: formData.name.trim(),
+        workspace_name: formData.workspaceName.trim() || 'Prodexa Workspace',
+        bio: formData.bio.trim(),
+      });
+      setSavedBanner(true);
+    } catch (error) {
+      setErrorMessage(error.message || 'Unable to save profile changes.');
+    }
   };
 
   const initials = (formData.name || 'RK')
@@ -75,6 +76,11 @@ export default function Profile() {
             <span>Profile and role preferences saved successfully.</span>
           </div>
         )}
+        {errorMessage && (
+          <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700">
+            {errorMessage}
+          </div>
+        )}
 
         {/* Edit Profile Form */}
         <form
@@ -84,7 +90,7 @@ export default function Profile() {
           <div>
             <h2 className="text-base font-bold text-[#1E202C]">Account & Role Details</h2>
             <p className="text-xs text-[#6E7180] mt-0.5">
-              Update your display info and test role-based access across Prodexa.
+                Update your profile. Workspace roles are managed by an administrator.
             </p>
           </div>
 
@@ -115,30 +121,25 @@ export default function Profile() {
                 <input
                   type="email"
                   name="email"
-                  required
                   value={formData.email}
-                  onChange={handleChange}
-                  className="w-full rounded-xl border border-[#E6E8F0] bg-[#FAFBFD] pl-10 pr-3.5 py-2.5 text-sm text-[#1E202C] focus:border-[#5B4FE9] focus:bg-white focus:outline-none"
+                  readOnly
+                  aria-describedby="profile-email-help"
+                  className="w-full rounded-xl border border-[#E6E8F0] bg-[#F5F6FA] pl-10 pr-3.5 py-2.5 text-sm text-[#6E7180] outline-none"
                 />
               </div>
+              <p id="profile-email-help" className="mt-1 text-[10px] text-[#85889A]">
+                Email changes are verified through Supabase Auth.
+              </p>
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-[#1E202C] mb-1.5">
                 User Role
               </label>
-              <select
-                name="role"
-                value={formData.role}
-                onChange={handleChange}
-                className="w-full rounded-xl border border-[#E6E8F0] bg-[#FAFBFD] px-3.5 py-2.5 text-sm text-[#1E202C] focus:border-[#5B4FE9] focus:bg-white focus:outline-none"
-              >
-                {USER_ROLES.map((roleOption) => (
-                  <option key={roleOption} value={roleOption}>
-                    {roleOption}
-                  </option>
-                ))}
-              </select>
+              <div className="flex min-h-[42px] items-center gap-2 rounded-xl border border-[#E6E8F0] bg-[#F5F6FA] px-3.5 py-2.5 text-sm font-semibold text-[#5B4FE9]">
+                <ShieldCheck className="h-4 w-4" />
+                {formData.role}
+              </div>
             </div>
 
             <div>

@@ -11,11 +11,11 @@ import {
   Pencil,
 } from 'lucide-react';
 import AppShell from '../layouts/AppShell';
+import { useAuth } from '../contexts/AuthContext';
 import { defaultKanbanTasks } from '../data/mockData';
 import {
   getStoredProjects,
   saveStoredProjects,
-  getCurrentUser,
   canEditWorkspace,
 } from '../services/prodexaApi';
 
@@ -35,8 +35,8 @@ const priorityStyles = {
 
 export default function ProjectDetails() {
   const { projectId } = useParams();
-  const currentUser = getCurrentUser();
-  const canEdit = canEditWorkspace(currentUser.role);
+  const { profile } = useAuth();
+  const canEdit = canEditWorkspace(profile?.role);
 
   const [projects, setProjects] = useState(() => getStoredProjects());
   const project =

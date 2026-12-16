@@ -2,18 +2,18 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, FolderKanban, X, ArrowRight, Search, Pencil } from 'lucide-react';
 import AppShell from '../layouts/AppShell';
+import { useAuth } from '../contexts/AuthContext';
 import {
   getStoredProjects,
   saveStoredProjects,
-  getCurrentUser,
   canEditWorkspace,
 } from '../services/prodexaApi';
 
 const filterTabs = ['All', 'University', 'Remote Work', 'Remote Job'];
 
 export default function Projects() {
-  const currentUser = getCurrentUser();
-  const canEdit = canEditWorkspace(currentUser.role);
+  const { profile } = useAuth();
+  const canEdit = canEditWorkspace(profile?.role);
 
   const [projects, setProjects] = useState(() => getStoredProjects());
   const [activeTab, setActiveTab] = useState('All');

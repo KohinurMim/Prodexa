@@ -1,15 +1,26 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Mail, Lock, GitBranch } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
 
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [remember, setRemember] = useState(false);
   const [errors, setErrors] = useState({});
+  const [message, setMessage] = useState('');
+  const [canResendConfirmation, setCanResendConfirmation] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
+  const {
+    configured,
+    signIn,
+    signInWithOAuth,
+    requestPasswordReset,
+    resendSignupConfirmation,
+  } = useAuth();
 
   const validateForm = () => {
     const newErrors = {};
@@ -31,13 +42,77 @@ export default function Login() {
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!validateForm()) return;
 
-    navigate('/dashboard', {
-      state: { userEmail: email.trim(), remember },
-    });
+    setMessage('');
+    setCanResendConfirmation(false);
+    setIsSubmitting(true);
+    try {
+      await signIn({ email: email.trim(), password });
+      navigate(location.state?.from || '/dashboard', { replace: true });
+    } catch (error) {
+      const emailNotConfirmed =
+        error.code === 'email_not_confirmed' || /email not confirmed/i.test(error.message || '');
+      setCanResendConfirmation(emailNotConfirmed);
+      setMessage(
+        emailNotConfirmed
+          ? 'Please confirm your email address before signing in. Check your inbox or resend the confirmation link.'
+          : error.message || 'Unable to sign in. Please try again.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleOAuth = async (provider) => {
+    setMessage('');
+    setIsSubmitting(true);
+    try {
+      await signInWithOAuth(provider);
+    } catch (error) {
+      setMessage(error.message || `Unable to sign in with ${provider}.`);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handlePasswordReset = async () => {
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !emailRegex.test(trimmedEmail)) {
+      setMessage('Enter a valid email address first to request a password reset.');
+      return;
+    }
+
+    setMessage('');
+    setCanResendConfirmation(false);
+    try {
+      await requestPasswordReset(trimmedEmail);
+      setMessage('If an account exists for this email, a password reset link will be sent.');
+    } catch (error) {
+      setMessage(error.message || 'Unable to request a password reset.');
+    }
+  };
+
+  const handleResendConfirmation = async () => {
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !emailRegex.test(trimmedEmail)) {
+      setMessage('Enter a valid email address before requesting another confirmation link.');
+      setCanResendConfirmation(false);
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      await resendSignupConfirmation(trimmedEmail);
+      setCanResendConfirmation(false);
+      setMessage('If signup is still pending for this address, a new confirmation email has been sent.');
+    } catch (error) {
+      setMessage(error.message || 'Unable to resend the confirmation email.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -69,6 +144,12 @@ export default function Login() {
             Sign in to continue to your workspace
           </p>
 
+          {!configured && (
+            <p role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs leading-relaxed text-amber-800">
+              Configure VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env.local to enable authentication.
+            </p>
+          )}
+
           <form onSubmit={handleSubmit} noValidate className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-[#1E202C] mb-1.5">
@@ -81,6 +162,7 @@ export default function Login() {
                   value={email}
                   onChange={(e) => {
                     setEmail(e.target.value);
+                    setCanResendConfirmation(false);
                     if (errors.email) setErrors((prev) => ({ ...prev, email: '' }));
                   }}
                   placeholder="name@company.com"
@@ -123,17 +205,10 @@ export default function Login() {
             </div>
 
             <div className="flex items-center justify-between text-xs">
-              <label className="flex items-center gap-2 text-[#6E7180] cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={remember}
-                  onChange={(e) => setRemember(e.target.checked)}
-                  className="rounded border-[#E6E8F0] text-[#5B4FE9] focus:ring-[#5B4FE9]"
-                />
-                <span>Remember me</span>
-              </label>
+              <span className="text-[#6E7180]">Session stays signed in on this device</span>
               <button
                 type="button"
+                onClick={handlePasswordReset}
                 className="font-semibold text-[#5B4FE9] hover:underline cursor-pointer"
               >
                 Forgot password?
@@ -142,11 +217,28 @@ export default function Login() {
 
             <button
               type="submit"
-              className="w-full rounded-xl bg-[#5B4FE9] py-2.5 text-sm font-semibold text-white hover:bg-[#4A3ED6] transition shadow-sm cursor-pointer"
+              disabled={isSubmitting}
+              className="w-full rounded-xl bg-[#5B4FE9] py-2.5 text-sm font-semibold text-white hover:bg-[#4A3ED6] transition shadow-sm cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
             >
-              Sign In
+              {isSubmitting ? 'Signing in...' : 'Sign In'}
             </button>
           </form>
+
+          {message && (
+            <div role="status" className="mt-3 rounded-lg bg-[#F5F6FA] px-3 py-2 text-xs text-[#6E7180]">
+              <p>{message}</p>
+              {canResendConfirmation && (
+                <button
+                  type="button"
+                  onClick={handleResendConfirmation}
+                  disabled={isSubmitting}
+                  className="mt-2 font-semibold text-[#5B4FE9] hover:underline disabled:opacity-60"
+                >
+                  Resend confirmation email
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="my-5 flex items-center gap-3 text-xs text-[#6E7180]">
             <div className="h-px flex-1 bg-[#E6E8F0]" />
@@ -157,7 +249,8 @@ export default function Login() {
           <div className="grid grid-cols-2 gap-3">
             <button
               type="button"
-              onClick={() => navigate('/dashboard')}
+              onClick={() => handleOAuth('google')}
+              disabled={isSubmitting}
               className="flex items-center justify-center gap-2 rounded-xl border border-[#E6E8F0] bg-white py-2.5 text-xs font-semibold text-[#1E202C] hover:bg-[#F5F6FA] transition cursor-pointer"
             >
               <span className="font-bold text-[#5B4FE9]">G</span>
@@ -165,7 +258,8 @@ export default function Login() {
             </button>
             <button
               type="button"
-              onClick={() => navigate('/dashboard')}
+              onClick={() => handleOAuth('github')}
+              disabled={isSubmitting}
               className="flex items-center justify-center gap-2 rounded-xl border border-[#E6E8F0] bg-white py-2.5 text-xs font-semibold text-[#1E202C] hover:bg-[#F5F6FA] transition cursor-pointer"
             >
               <GitBranch className="w-4 h-4" />
