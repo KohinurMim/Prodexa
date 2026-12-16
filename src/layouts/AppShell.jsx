@@ -19,11 +19,11 @@ import {
 const navItems = [
   { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
   { name: 'Projects', path: '/projects', icon: FolderKanban },
-  { name: 'Tasks', path: '/dashboard', icon: CheckSquare },
-  { name: 'Calendar', path: '/dashboard', icon: Calendar },
-  { name: 'Team', path: '/dashboard', icon: Users },
+  { name: 'Tasks', path: '/tasks', icon: CheckSquare },
+  { name: 'Calendar', path: '/calendar', icon: Calendar },
+  { name: 'Team', path: '/team', icon: Users },
   { name: 'Reports', path: '/dashboard', icon: BarChart3 },
-  { name: 'Settings', path: '/profile', icon: Settings },
+  { name: 'Settings', path: '/settings', icon: Settings },
 ];
 
 export default function AppShell({ children, pageTitle = 'Dashboard' }) {
