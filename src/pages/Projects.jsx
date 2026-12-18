@@ -1,11 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, FolderKanban, X, ArrowRight, Search, Pencil } from 'lucide-react';
+import { Plus, FolderKanban, X, ArrowRight, Search, Pencil, Trash2 } from 'lucide-react';
 import AppShell from '../layouts/AppShell';
 import { useAuth } from '../contexts/AuthContext';
 import {
-  getStoredProjects,
-  saveStoredProjects,
+  getProjects,
+  createProject,
+  updateProject,
+  deleteProject,
   canEditWorkspace,
 } from '../services/prodexaApi';
 
@@ -15,7 +17,11 @@ export default function Projects() {
   const { profile } = useAuth();
   const canEdit = canEditWorkspace(profile?.role);
 
-  const [projects, setProjects] = useState(() => getStoredProjects());
+  const [projects, setProjects] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [operationError, setOperationError] = useState('');
   const [activeTab, setActiveTab] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -32,6 +38,23 @@ export default function Projects() {
 
   // Edit Modal state
   const [editingProject, setEditingProject] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    getProjects()
+      .then((data) => {
+        if (active) setProjects(data);
+      })
+      .catch((error) => {
+        if (active) setLoadError(error.message || 'Unable to load projects.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -53,39 +76,40 @@ export default function Projects() {
     return searchableText.includes(normalizedQuery);
   });
 
-  const handleCreateProject = (e) => {
+  const handleCreateProject = async (e) => {
     e.preventDefault();
     if (!newProject.name.trim()) return;
-
-    const created = {
-      id: newProject.name.toLowerCase().replace(/\s+/g, '-') + '-' + Date.now(),
-      name: newProject.name.trim(),
-      subtitle: newProject.subtitle.trim() || 'Team Project',
-      description:
-        newProject.subtitle.trim() || 'Workspace project managed in Prodexa.',
-      category: newProject.category,
-      progress: Math.min(100, Math.max(0, Number(newProject.progress) || 0)),
-      barColor: '#5B4FE9',
-      badgeBg: '#EEF0FF',
-      badgeText: '#5B4FE9',
-      members: ['RK', 'KM', 'SA'],
-      dueDate: newProject.dueDate.trim() || 'Dec 30, 2026',
-      status: newProject.status || 'Active',
-    };
-
-    const updatedList = [created, ...projects];
-    setProjects(updatedList);
-    saveStoredProjects(updatedList);
-
-    setNewProject({
-      name: '',
-      subtitle: 'University Project',
-      category: 'University',
-      progress: 20,
-      dueDate: 'Dec 30, 2026',
-      status: 'Active',
-    });
-    setIsCreateOpen(false);
+    setSaving(true);
+    setOperationError('');
+    try {
+      const created = await createProject({
+        name: newProject.name.trim(),
+        subtitle: newProject.subtitle.trim() || 'Team Project',
+        description: newProject.subtitle.trim() || 'Workspace project managed in Prodexa.',
+        category: newProject.category,
+        progress: Math.min(100, Math.max(0, Number(newProject.progress) || 0)),
+        barColor: '#5B4FE9',
+        badgeBg: '#EEF0FF',
+        badgeText: '#5B4FE9',
+        members: [],
+        dueDate: newProject.dueDate.trim() || 'Dec 30, 2026',
+        status: newProject.status || 'Active',
+      });
+      setProjects((current) => [created, ...current]);
+      setNewProject({
+        name: '',
+        subtitle: 'University Project',
+        category: 'University',
+        progress: 20,
+        dueDate: 'Dec 30, 2026',
+        status: 'Active',
+      });
+      setIsCreateOpen(false);
+    } catch (error) {
+      setOperationError(error.message || 'Unable to create project.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleOpenEdit = (project) => {
@@ -97,32 +121,45 @@ export default function Projects() {
     });
   };
 
-  const handleSaveEdit = (e) => {
+  const handleSaveEdit = async (e) => {
     e.preventDefault();
     if (!editingProject || !editingProject.name.trim()) return;
+    setSaving(true);
+    setOperationError('');
+    try {
+      const cleanProgress = Math.min(100, Math.max(0, Number(editingProject.progress) || 0));
+      const updated = await updateProject(editingProject.id, {
+        ...editingProject,
+        name: editingProject.name.trim(),
+        subtitle: editingProject.subtitle?.trim() || 'Team Project',
+        description: editingProject.description || editingProject.subtitle || '',
+        dueDate: editingProject.dueDate.trim() || 'Dec 30, 2026',
+        progress: cleanProgress,
+      });
+      setProjects((current) =>
+        current.map((item) => (item.id === updated.id ? updated : item))
+      );
+      setEditingProject(null);
+    } catch (error) {
+      setOperationError(error.message || 'Unable to update project.');
+    } finally {
+      setSaving(false);
+    }
+  };
 
-    const cleanProgress = Math.min(
-      100,
-      Math.max(0, Number(editingProject.progress) || 0)
-    );
-
-    const updatedList = projects.map((item) =>
-      item.id === editingProject.id
-        ? {
-            ...item,
-            name: editingProject.name.trim(),
-            subtitle: editingProject.subtitle?.trim() || item.subtitle,
-            category: editingProject.category,
-            status: editingProject.status,
-            dueDate: editingProject.dueDate.trim() || item.dueDate,
-            progress: cleanProgress,
-          }
-        : item
-    );
-
-    setProjects(updatedList);
-    saveStoredProjects(updatedList);
-    setEditingProject(null);
+  const handleDeleteProject = async (project) => {
+    if (!window.confirm(`Delete "${project.name}"? This cannot be undone.`)) return;
+    setSaving(true);
+    setOperationError('');
+    try {
+      await deleteProject(project.id);
+      setProjects((current) => current.filter((item) => item.id !== project.id));
+      setEditingProject(null);
+    } catch (error) {
+      setOperationError(error.message || 'Unable to delete project.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -150,10 +187,21 @@ export default function Projects() {
             </button>
           ) : (
             <span className="rounded-xl bg-[#F5F6FA] border border-[#E6E8F0] px-3.5 py-2 text-xs font-semibold text-[#6E7180] self-start sm:self-auto">
-              Read-only ({currentUser.role})
+              Read-only ({profile?.role || 'Viewer'})
             </span>
           )}
         </div>
+
+        {operationError && (
+          <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700">
+            {operationError}
+          </div>
+        )}
+        {loadError && (
+          <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700">
+            {loadError}
+          </div>
+        )}
 
         {/* Filter Tabs & Search */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
@@ -201,7 +249,11 @@ export default function Projects() {
 
         {/* Projects List */}
         <div className="space-y-3.5">
-          {filteredProjects.length === 0 ? (
+          {loading ? (
+            <div className="rounded-2xl bg-white p-10 text-center border border-[#E6E8F0]">
+              <p className="text-sm font-semibold text-[#6E7180]">Loading projects...</p>
+            </div>
+          ) : filteredProjects.length === 0 ? (
             <div className="rounded-2xl bg-white p-10 text-center border border-[#E6E8F0]">
               <p className="text-sm font-semibold text-[#1E202C]">No projects found</p>
               <p className="text-xs text-[#6E7180] mt-1">
@@ -261,7 +313,7 @@ export default function Projects() {
                   </span>
                 </div>
 
-                {/* Right Avatars, Edit & Open */}
+                {/* Right Avatars, Actions & Open */}
                 <div className="flex items-center justify-between lg:justify-end gap-3 lg:w-1/3">
                   <div className="flex -space-x-2">
                     {(project.members || ['RK', 'KM']).map((initials, index) => (
@@ -283,6 +335,18 @@ export default function Projects() {
                       >
                         <Pencil className="w-3.5 h-3.5" />
                         <span>Edit</span>
+                      </button>
+                    )}
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteProject(project)}
+                        disabled={saving}
+                        aria-label={`Delete ${project.name}`}
+                        className="inline-flex items-center gap-1 rounded-xl border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete</span>
                       </button>
                     )}
 
@@ -410,9 +474,10 @@ export default function Projects() {
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-[#5B4FE9] px-4 py-2 text-xs font-semibold text-white hover:bg-[#4A3ED6] transition cursor-pointer"
+                  disabled={saving}
+                  className="rounded-xl bg-[#5B4FE9] px-4 py-2 text-xs font-semibold text-white hover:bg-[#4A3ED6] transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  Create Project
+                  {saving ? 'Creating...' : 'Create Project'}
                 </button>
               </div>
             </form>
@@ -530,9 +595,10 @@ export default function Projects() {
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-[#5B4FE9] px-4 py-2 text-xs font-semibold text-white hover:bg-[#4A3ED6] transition cursor-pointer"
+                  disabled={saving}
+                  className="rounded-xl bg-[#5B4FE9] px-4 py-2 text-xs font-semibold text-white hover:bg-[#4A3ED6] transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  Save Changes
+                  {saving ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>

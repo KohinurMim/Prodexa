@@ -6,13 +6,13 @@ Prodexa is a privacy-first project and productivity tracking web app built with 
 
 - Email/password registration and sign-in, OAuth sign-in, and password reset through Supabase Auth.
 - Workspace profiles with role-based access for Admin, Project Manager, Member, and Client/Viewer.
-- Project list and detail views with project data saved in the browser's local storage.
+- Projects and project-specific Kanban tasks persisted in Supabase.
 - Dashboard, tasks, calendar, team, reports, profile, and settings views.
 - Protected routes, with the Admin Panel restricted to users whose profile role is `Admin`.
 
 ### Data and backend status
 
-Supabase currently provides authentication and workspace profile data, including the Admin Panel's user and role management. Project data is stored in each browser's local storage. Tasks, calendar events, and team members currently use in-memory sample data; they are not shared or persisted through Supabase.
+Supabase provides authentication, workspace profile data, Admin Panel role management, project CRUD, and project-specific task CRUD. Admins, Project Managers, and Members can create, edit, and delete projects and manage project tasks. The standalone Tasks page, calendar events, and team members still use sample data and are not persisted through Supabase.
 
 ## Tech stack
 
@@ -40,7 +40,7 @@ Supabase currently provides authentication and workspace profile data, including
 
    In PowerShell, you can copy the template with `Copy-Item .env.example .env.local`.
 
-4. Apply [`supabase/migrations/20261216000000_auth_profiles.sql`](./supabase/migrations/20261216000000_auth_profiles.sql) in the Supabase SQL Editor or with the Supabase CLI.
+4. Apply [`supabase/migrations/20261216000000_auth_profiles.sql`](./supabase/migrations/20261216000000_auth_profiles.sql), [`supabase/migrations/20261218000000_projects.sql`](./supabase/migrations/20261218000000_projects.sql), and [`supabase/migrations/20261219000000_project_tasks.sql`](./supabase/migrations/20261219000000_project_tasks.sql), in order, in the Supabase SQL Editor or with the Supabase CLI.
 5. In Supabase Auth settings, configure the local site URL and redirect allowlist (for example, `http://127.0.0.1:5173/**`). Enable Google or GitHub providers if you want to use those sign-in options.
 6. Start the development server:
 
