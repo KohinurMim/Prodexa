@@ -12,6 +12,10 @@ import { isSupabaseConfigured, requireSupabase, supabase } from '../lib/supabase
 const AuthContext = createContext(null);
 const PROFILE_FIELDS = 'id, email, full_name, role, workspace_name, bio';
 
+function isExpiredJwt(error) {
+  return error?.code === 'PGRST301' || /jwt expired/i.test(error?.message || '');
+}
+
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
@@ -37,19 +41,36 @@ export function AuthProvider({ children }) {
 
       setLoading(true);
       Promise.resolve()
-        .then(() =>
-          supabase
+        .then(async () => {
+          const result = await supabase
             .from('profiles')
             .select(PROFILE_FIELDS)
             .eq('id', nextSession.user.id)
-            .maybeSingle()
-        )
-        .then(({ data, error }) => {
+            .maybeSingle();
+
+          if (result.error && isExpiredJwt(result.error)) {
+            const { data: refreshedData, error: refreshError } =
+              await supabase.auth.refreshSession(nextSession);
+            if (!active || requestId !== profileRequest.current) return;
+            if (refreshError) {
+              throw new Error(
+                `Your session expired and could not be refreshed: ${refreshError.message}`
+              );
+            }
+            if (!refreshedData.session) {
+              throw new Error('Your session expired. Please sign in again.');
+            }
+
+            return;
+          }
+
           if (!active || requestId !== profileRequest.current) return;
-          setProfile(data ?? null);
+          setProfile(result.data ?? null);
           setProfileError(
-            error?.message ||
-              (data ? '' : 'Your profile is missing. Apply the Supabase database migration.')
+            result.error?.message ||
+              (result.data
+                ? ''
+                : 'Your profile is missing. Apply the Supabase database migration.')
           );
           setLoading(false);
         })

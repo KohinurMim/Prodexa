@@ -12,7 +12,7 @@ Prodexa is a privacy-first project and productivity tracking web app built with 
 
 ### Data and backend status
 
-Supabase currently provides authentication and workspace profile data, including the Admin Panel's user and role management. Project data is stored in each browser's local storage. Tasks, calendar events, and team members currently use in-memory sample data; they are not shared or persisted through Supabase.
+Supabase provides authentication, workspace profiles, user/role management, project member assignments, and task comments. Assignment records and comments use IDs from browser-local project/task data; project and task details themselves remain local/in-memory. Assigned project members can view and add task comments, while only comment authors can delete their own comments through `src/services/taskComments.js`. Tasks, calendar events, and the workspace Team page continue to use sample data.
 
 ## Tech stack
 
@@ -40,7 +40,7 @@ Supabase currently provides authentication and workspace profile data, including
 
    In PowerShell, you can copy the template with `Copy-Item .env.example .env.local`.
 
-4. Apply [`supabase/migrations/20261216000000_auth_profiles.sql`](./supabase/migrations/20261216000000_auth_profiles.sql) in the Supabase SQL Editor or with the Supabase CLI.
+4. Apply [`supabase/migrations/20261216000000_auth_profiles.sql`](./supabase/migrations/20261216000000_auth_profiles.sql), [`supabase/migrations/20261218000000_project_member_assignments.sql`](./supabase/migrations/20261218000000_project_member_assignments.sql), [`supabase/migrations/20261218000100_project_member_candidates.sql`](./supabase/migrations/20261218000100_project_member_candidates.sql), [`supabase/migrations/20261218000200_repair_project_team_rpcs.sql`](./supabase/migrations/20261218000200_repair_project_team_rpcs.sql), and [`supabase/migrations/20261218000300_task_comments.sql`](./supabase/migrations/20261218000300_task_comments.sql) in the Supabase SQL Editor or with the Supabase CLI.
 5. In Supabase Auth settings, configure the local site URL and redirect allowlist (for example, `http://127.0.0.1:5173/**`). Enable Google or GitHub providers if you want to use those sign-in options.
 6. Start the development server:
 

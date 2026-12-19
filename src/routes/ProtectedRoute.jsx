@@ -1,5 +1,5 @@
 import React from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 
 function LoadingWorkspace() {
@@ -21,6 +21,7 @@ export default function ProtectedRoute({ children, adminOnly = false }) {
 
   if (profileError) {
     const profilesUnavailable = /public\.profiles|schema cache|profile is missing/i.test(profileError);
+    const sessionNeedsSignIn = /jwt expired|session expired|could not be refreshed/i.test(profileError);
 
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F5F6FA] p-4">
@@ -31,8 +32,19 @@ export default function ProtectedRoute({ children, adminOnly = false }) {
           <p role="alert" className="mt-2 text-sm leading-relaxed text-[#6E7180]">
             {profilesUnavailable
               ? 'Supabase cannot find public.profiles. Apply the profile migration in the Supabase SQL Editor. If the table already exists, run NOTIFY pgrst, \'reload schema\'; there, then refresh this page.'
-              : profileError}
+              : sessionNeedsSignIn
+                ? 'Your session expired and could not be refreshed. Sign in again to continue.'
+                : profileError}
           </p>
+          {sessionNeedsSignIn && (
+            <Link
+              to="/login"
+              state={{ from: location.pathname }}
+              className="mt-4 inline-block text-sm font-semibold text-[#5B4FE9] hover:underline"
+            >
+              Sign in again
+            </Link>
+          )}
         </div>
       </div>
     );

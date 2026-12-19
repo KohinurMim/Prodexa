@@ -18,6 +18,12 @@ import {
   saveStoredProjects,
   canEditWorkspace,
 } from '../services/prodexaApi';
+import {
+  assignProjectMember,
+  getAssignableProjectMembers,
+  getProjectMembers,
+  removeProjectMember,
+} from '../services/projectAssignments';
 
 const subTabs = ['Board', 'List', 'Timeline', 'Files', 'Settings'];
 
@@ -48,6 +54,89 @@ export default function ProjectDetails() {
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskPriority, setNewTaskPriority] = useState('Medium');
   const [editDraft, setEditDraft] = useState(null);
+  const [teamMembers, setTeamMembers] = useState(null);
+  const [assignableMembers, setAssignableMembers] = useState([]);
+  const [isTeamModalOpen, setIsTeamModalOpen] = useState(false);
+  const [isTeamLoading, setIsTeamLoading] = useState(false);
+  const [teamError, setTeamError] = useState('');
+  const [selectedMemberId, setSelectedMemberId] = useState('');
+  const [updatingMemberId, setUpdatingMemberId] = useState(null);
+
+  const openTeamModal = async () => {
+    setIsTeamModalOpen(true);
+    setIsTeamLoading(true);
+    setTeamError('');
+    setTeamMembers(null);
+    setAssignableMembers([]);
+    setSelectedMemberId('');
+
+    try {
+      const members = await getProjectMembers(project.id);
+      setTeamMembers(members);
+      if (canEdit) {
+        setAssignableMembers(await getAssignableProjectMembers(project.id));
+      }
+    } catch (error) {
+      setTeamError(error.message || "Unable to load this project's team.");
+    } finally {
+      setIsTeamLoading(false);
+    }
+  };
+
+  const handleAssignProjectMember = async (event) => {
+    event.preventDefault();
+    if (!selectedMemberId) return;
+
+    const member = assignableMembers.find((item) => item.id === selectedMemberId);
+    if (!member) return;
+
+    setTeamError('');
+    setUpdatingMemberId(selectedMemberId);
+    try {
+      await assignProjectMember(project.id, selectedMemberId);
+      setTeamMembers((current) => [
+        ...(current ?? []),
+        {
+          user_id: member.id,
+          email: member.email,
+          full_name: member.full_name,
+          role: member.role,
+        },
+      ]);
+      setAssignableMembers((current) =>
+        current.filter((item) => item.id !== selectedMemberId)
+      );
+      setSelectedMemberId('');
+    } catch (error) {
+      setTeamError(error.message || 'Unable to assign this team member.');
+    } finally {
+      setUpdatingMemberId(null);
+    }
+  };
+
+  const handleRemoveProjectMember = async (member) => {
+    setTeamError('');
+    setUpdatingMemberId(member.user_id);
+    try {
+      await removeProjectMember(project.id, member.user_id);
+      setTeamMembers((current) =>
+        (current ?? []).filter((item) => item.user_id !== member.user_id)
+      );
+      setAssignableMembers((current) => [
+        ...current,
+        {
+          id: member.user_id,
+          email: member.email,
+          full_name: member.full_name,
+          role: member.role,
+        },
+      ]);
+    } catch (error) {
+      setTeamError(error.message || 'Unable to remove this team member.');
+    } finally {
+      setUpdatingMemberId(null);
+    }
+  };
 
   const moveTask = (taskId, direction) => {
     const order = ['todo', 'inProgress', 'review'];
@@ -173,15 +262,20 @@ export default function ProjectDetails() {
                   <span className="font-bold text-[#1E202C]">{project.dueDate}</span>
                 </div>
               </div>
-              <div className="rounded-xl bg-[#FAFBFD] border border-[#E6E8F0] px-3.5 py-2.5 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={openTeamModal}
+                aria-haspopup="dialog"
+                className="rounded-xl bg-[#FAFBFD] border border-[#E6E8F0] px-3.5 py-2.5 flex items-center gap-2 text-left hover:bg-white hover:border-[#5B4FE9] transition cursor-pointer"
+              >
                 <Users className="w-4 h-4 text-[#5B4FE9]" />
                 <div>
                   <span className="text-[#6E7180] block">Team</span>
                   <span className="font-bold text-[#1E202C]">
-                    {(project.members || []).length} Members
+                    {teamMembers?.length ?? (project.members || []).length} Members
                   </span>
                 </div>
-              </div>
+              </button>
             </div>
           </div>
 
@@ -347,6 +441,137 @@ export default function ProjectDetails() {
           </div>
         )}
       </div>
+
+      {isTeamModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 backdrop-blur-[1px] p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="project-team-title"
+            className="w-full max-w-lg rounded-3xl bg-white p-6 border border-[#E6E8F0] shadow-xl"
+          >
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h2 id="project-team-title" className="text-lg font-extrabold text-[#1E202C]">
+                  Project Team
+                </h2>
+                <p className="mt-0.5 text-xs text-[#6E7180]">{project.name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsTeamModalOpen(false)}
+                aria-label="Close project team"
+                className="rounded-lg p-1.5 text-[#6E7180] hover:bg-[#F5F6FA] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {teamError && (
+              <p
+                role="alert"
+                className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-700"
+              >
+                {teamError}
+              </p>
+            )}
+
+            <div className="max-h-64 space-y-2 overflow-y-auto">
+              {isTeamLoading ? (
+                <p role="status" className="py-6 text-center text-xs text-[#6E7180]">
+                  Loading project members...
+                </p>
+              ) : teamMembers?.length ? (
+                teamMembers.map((member) => {
+                  const name = member.full_name || member.email || 'Workspace member';
+                  const initials = name
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map((part) => part[0]?.toUpperCase())
+                    .join('');
+
+                  return (
+                    <div
+                      key={member.user_id}
+                      className="flex items-center gap-3 rounded-xl border border-[#E6E8F0] bg-[#FAFBFD] px-3 py-2.5"
+                    >
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#EEF0FF] text-[10px] font-bold text-[#5B4FE9]">
+                        {initials}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-bold text-[#1E202C]">{name}</p>
+                        <p className="truncate text-[10px] text-[#6E7180]">
+                          {member.email}{member.role ? ` - ${member.role}` : ''}
+                        </p>
+                      </div>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveProjectMember(member)}
+                          disabled={updatingMemberId !== null || isTeamLoading}
+                          className="rounded-lg px-2.5 py-1.5 text-[10px] font-semibold text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  );
+                })
+              ) : teamMembers ? (
+                <p className="py-6 text-center text-xs text-[#6E7180]">
+                  No members are assigned to this project yet.
+                </p>
+              ) : null}
+            </div>
+
+            {canEdit && (
+              <form
+                onSubmit={handleAssignProjectMember}
+                className="mt-5 border-t border-[#F0F1F6] pt-4"
+              >
+                <label
+                  htmlFor="project-team-member"
+                  className="mb-1.5 block text-xs font-semibold text-[#1E202C]"
+                >
+                  Assign a team member
+                </label>
+                <div className="flex gap-2">
+                  <select
+                    id="project-team-member"
+                    value={selectedMemberId}
+                    onChange={(event) => setSelectedMemberId(event.target.value)}
+                    disabled={isTeamLoading || !assignableMembers.length}
+                    className="min-w-0 flex-1 rounded-xl border border-[#E6E8F0] bg-[#FAFBFD] px-3 py-2.5 text-xs text-[#1E202C] focus:border-[#5B4FE9] focus:outline-none disabled:opacity-60"
+                  >
+                    <option value="">
+                      {assignableMembers.length
+                        ? 'Select a workspace member'
+                        : 'No members available to assign'}
+                    </option>
+                    {assignableMembers.map((member) => (
+                      <option key={member.id} value={member.id}>
+                        {member.full_name || member.email} ({member.role})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="submit"
+                    disabled={
+                      !selectedMemberId ||
+                      isTeamLoading ||
+                      updatingMemberId !== null
+                    }
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#5B4FE9] px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-[#4A3ED6] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Assign
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Edit Project Modal */}
       {editDraft && (
