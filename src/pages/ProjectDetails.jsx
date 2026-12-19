@@ -15,10 +15,12 @@ import {
 } from 'lucide-react';
 import AppShell from '../layouts/AppShell';
 import { useAuth } from '../contexts/AuthContext';
-import { defaultKanbanTasks } from '../data/mockData';
 import {
-  getStoredProjects,
-  saveStoredProjects,
+  getProject,
+  getProjectTasks,
+  createProjectTask,
+  updateProjectTask,
+  updateProject,
   canEditWorkspace,
 } from '../services/prodexaApi';
 import {
@@ -47,37 +49,22 @@ const priorityStyles = {
   Low: 'bg-emerald-50 text-emerald-700 border-emerald-200',
 };
 
-const getKanbanStorageKey = (projectId) =>
-  `prodexa_project_tasks_v1_${projectId}`;
-
-const getStoredKanbanTasks = (projectId) => {
-  try {
-    const raw = localStorage.getItem(getKanbanStorageKey(projectId));
-    if (!raw) return defaultKanbanTasks;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : defaultKanbanTasks;
-  } catch {
-    return defaultKanbanTasks;
-  }
-};
-
-const saveStoredKanbanTasks = (projectId, tasks) => {
-  localStorage.setItem(getKanbanStorageKey(projectId), JSON.stringify(tasks));
-};
-
 export default function ProjectDetails() {
   const { projectId } = useParams();
   const { user, profile } = useAuth();
   const canEdit = canEditWorkspace(profile?.role);
 
-  const [projects, setProjects] = useState(() => getStoredProjects());
-  const project =
-    projects.find((p) => p.id === projectId) || projects[0];
+  const [project, setProject] = useState(null);
+  const [loadedProjectId, setLoadedProjectId] = useState(null);
+  const [projectError, setProjectError] = useState('');
+  const [savingProject, setSavingProject] = useState(false);
 
   const [activeTab, setActiveTab] = useState('Board');
-  const [tasks, setTasks] = useState(() =>
-    getStoredKanbanTasks(projectId)
-  );
+  const [tasks, setTasks] = useState([]);
+  const [loadedTasksProjectId, setLoadedTasksProjectId] = useState(null);
+  const [taskError, setTaskError] = useState('');
+  const [creatingTask, setCreatingTask] = useState(false);
+  const [savingTaskId, setSavingTaskId] = useState(null);
   const [addingToColumn, setAddingToColumn] = useState(null);
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskPriority, setNewTaskPriority] = useState('Medium');
@@ -96,14 +83,6 @@ export default function ProjectDetails() {
   const [isCommentSubmitting, setIsCommentSubmitting] = useState(false);
   const [deletingCommentId, setDeletingCommentId] = useState(null);
   const [commentsError, setCommentsError] = useState('');
-
-  useEffect(() => {
-    setTasks(getStoredKanbanTasks(projectId));
-  }, [projectId]);
-
-  useEffect(() => {
-    saveStoredKanbanTasks(projectId, tasks);
-  }, [projectId, tasks]);
 
   const openTeamModal = async () => {
     setIsTeamModalOpen(true);
@@ -241,69 +220,158 @@ export default function ProjectDetails() {
     }
   };
 
-  const moveTask = (taskId, direction) => {
-    const order = ['todo', 'inProgress', 'review'];
-    setTasks((prev) =>
-      prev.map((task) => {
-        if (task.id !== taskId) return task;
-        const currentIdx = order.indexOf(task.column);
-        const nextIdx =
-          direction === 'next'
-            ? Math.min(order.length - 1, currentIdx + 1)
-            : Math.max(0, currentIdx - 1);
-        return { ...task, column: order[nextIdx] };
+  useEffect(() => {
+    let active = true;
+
+    getProject(projectId)
+      .then((data) => {
+        if (active) {
+          setProject(data);
+          setProjectError('');
+        }
       })
-    );
-  };
+      .catch((error) => {
+        if (active) {
+          setProject(null);
+          setProjectError(error.message || 'Unable to load project.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoadedProjectId(projectId);
+      });
 
-  const handleAddTask = (e) => {
-    e.preventDefault();
-    if (!newTaskTitle.trim() || !addingToColumn) return;
+    getProjectTasks(projectId)
+      .then((data) => {
+        if (active) {
+          setTasks(data);
+          setTaskError('');
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          setTasks([]);
+          setTaskError(error.message || 'Unable to load project tasks.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoadedTasksProjectId(projectId);
+      });
 
-    const created = {
-      id: 'task-' + Date.now(),
-      title: newTaskTitle.trim(),
-      priority: newTaskPriority,
-      column: addingToColumn,
+    return () => {
+      active = false;
     };
+  }, [projectId]);
 
-    setTasks((prev) => [...prev, created]);
-    setNewTaskTitle('');
-    setNewTaskPriority('Medium');
-    setAddingToColumn(null);
+  const loadingProject = loadedProjectId !== projectId;
+  const loadingTasks = loadedTasksProjectId !== projectId;
+
+  const moveTask = async (taskId, direction) => {
+    const task = tasks.find((item) => item.id === taskId);
+    if (!task) return;
+    const order = columns.map((column) => column.key);
+    const currentIdx = order.indexOf(task.column);
+    const nextIdx =
+      direction === 'next'
+        ? Math.min(order.length - 1, currentIdx + 1)
+        : Math.max(0, currentIdx - 1);
+    const nextColumn = order[nextIdx];
+    if (nextColumn === task.column) return;
+
+    setSavingTaskId(taskId);
+    setTaskError('');
+    try {
+      const updated = await updateProjectTask(taskId, { column: nextColumn });
+      setTasks((current) =>
+        current.map((item) => (item.id === taskId ? updated : item))
+      );
+    } catch (error) {
+      setTaskError(error.message || 'Unable to move task.');
+    } finally {
+      setSavingTaskId(null);
+    }
   };
 
-  const handleSaveProjectEdit = (e) => {
+  const handleAddTask = async (e) => {
+    e.preventDefault();
+    if (!newTaskTitle.trim() || !addingToColumn || !project) return;
+
+    setCreatingTask(true);
+    setTaskError('');
+    try {
+      const created = await createProjectTask(project.id, {
+        title: newTaskTitle.trim(),
+        priority: newTaskPriority,
+        column: addingToColumn,
+      });
+      setTasks((current) => [...current, created]);
+      setNewTaskTitle('');
+      setNewTaskPriority('Medium');
+      setAddingToColumn(null);
+    } catch (error) {
+      setTaskError(error.message || 'Unable to create task.');
+    } finally {
+      setCreatingTask(false);
+    }
+  };
+
+  const handleSaveProjectEdit = async (e) => {
     e.preventDefault();
     if (!editDraft || !editDraft.name.trim()) return;
-
-    const cleanProgress = Math.min(
-      100,
-      Math.max(0, Number(editDraft.progress) || 0)
-    );
-
-    const updatedList = projects.map((item) =>
-      item.id === project.id
-        ? {
-            ...item,
-            name: editDraft.name.trim(),
-            description: editDraft.description?.trim() || item.description,
-            category: editDraft.category,
-            status: editDraft.status,
-            dueDate: editDraft.dueDate.trim() || item.dueDate,
-            progress: cleanProgress,
-          }
-        : item
-    );
-
-    setProjects(updatedList);
-    saveStoredProjects(updatedList);
-    setEditDraft(null);
+    setSavingProject(true);
+    setProjectError('');
+    try {
+      const cleanProgress = Math.min(100, Math.max(0, Number(editDraft.progress) || 0));
+      const updated = await updateProject(project.id, {
+        ...project,
+        name: editDraft.name.trim(),
+        description: editDraft.description?.trim() || project.description,
+        category: editDraft.category,
+        status: editDraft.status,
+        dueDate: editDraft.dueDate.trim() || project.dueDate,
+        progress: cleanProgress,
+      });
+      setProject(updated);
+      setEditDraft(null);
+    } catch (error) {
+      setProjectError(error.message || 'Unable to update project.');
+    } finally {
+      setSavingProject(false);
+    }
   };
+
+  if (loadingProject) {
+    return (
+      <AppShell pageTitle="Project">
+        <div className="rounded-2xl border border-[#E6E8F0] bg-white p-10 text-center">
+          <p className="text-sm font-semibold text-[#6E7180]">Loading project...</p>
+        </div>
+      </AppShell>
+    );
+  }
+
+  if (!project) {
+    return (
+      <AppShell pageTitle="Project">
+        <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-6 text-sm font-semibold text-red-700">
+          {projectError || 'Project not found.'}
+        </div>
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell pageTitle={project.name}>
       <div className="space-y-6">
+        {projectError && (
+          <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700">
+            {projectError}
+          </div>
+        )}
+        {taskError && (
+          <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700">
+            {taskError}
+          </div>
+        )}
         {/* Back Link */}
         <div className="flex items-center justify-between gap-3">
           <Link
@@ -427,6 +495,11 @@ export default function ProjectDetails() {
                     </div>
 
                     <div className="space-y-3">
+                      {loadingTasks && (
+                        <p className="rounded-xl bg-[#FAFBFD] p-3 text-xs text-[#85889A]">
+                          Loading tasks...
+                        </p>
+                      )}
                       {colTasks.map((task) => (
                         <div
                           key={task.id}
@@ -457,7 +530,7 @@ export default function ProjectDetails() {
                             </button>
                             <button
                               type="button"
-                              disabled={col.key === 'todo'}
+                              disabled={!canEdit || col.key === 'todo' || savingTaskId === task.id}
                               onClick={() => moveTask(task.id, 'prev')}
                               title="Move left"
                               className="rounded-lg border border-[#E6E8F0] bg-white p-1 text-[#6E7180] hover:text-[#1E202C] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
@@ -466,7 +539,7 @@ export default function ProjectDetails() {
                             </button>
                             <button
                               type="button"
-                              disabled={col.key === 'review'}
+                              disabled={!canEdit || col.key === 'review' || savingTaskId === task.id}
                               onClick={() => moveTask(task.id, 'next')}
                               title="Move right"
                               className="rounded-lg border border-[#E6E8F0] bg-white p-1 text-[#6E7180] hover:text-[#1E202C] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
@@ -476,11 +549,16 @@ export default function ProjectDetails() {
                           </div>
                         </div>
                       ))}
+                      {!loadingTasks && colTasks.length === 0 && (
+                        <p className="rounded-xl bg-[#FAFBFD] p-3 text-xs text-[#85889A]">
+                          No tasks in this column yet.
+                        </p>
+                      )}
                     </div>
                   </div>
 
                   {/* Add Task Form or Button */}
-                  <div className="mt-4 pt-2">
+                  {canEdit && <div className="mt-4 pt-2">
                     {addingToColumn === col.key ? (
                       <form
                         onSubmit={handleAddTask}
@@ -518,9 +596,10 @@ export default function ProjectDetails() {
                           </select>
                           <button
                             type="submit"
-                            className="rounded-lg bg-[#5B4FE9] px-3 py-1 text-xs font-semibold text-white hover:bg-[#4A3ED6] cursor-pointer"
+                            disabled={creatingTask}
+                            className="rounded-lg bg-[#5B4FE9] px-3 py-1 text-xs font-semibold text-white hover:bg-[#4A3ED6] cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
                           >
-                            Add
+                            {creatingTask ? 'Adding...' : 'Add'}
                           </button>
                         </div>
                       </form>
@@ -537,7 +616,7 @@ export default function ProjectDetails() {
                         <span>Add Task</span>
                       </button>
                     )}
-                  </div>
+                  </div>}
                 </div>
               );
             })}
@@ -972,9 +1051,10 @@ export default function ProjectDetails() {
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-[#5B4FE9] px-4 py-2 text-xs font-semibold text-white hover:bg-[#4A3ED6] transition cursor-pointer"
+                  disabled={savingProject}
+                  className="rounded-xl bg-[#5B4FE9] px-4 py-2 text-xs font-semibold text-white hover:bg-[#4A3ED6] transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  Save Changes
+                  {savingProject ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>
