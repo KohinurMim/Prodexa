@@ -13,7 +13,9 @@ export async function listTaskComments(projectId, taskId) {
   const normalizedTaskId = requireIdentifier(taskId, 'Task ID');
   const { data, error } = await requireSupabase()
     .from('task_comments')
-    .select('id, project_id, task_id, user_id, content, created_at')
+    .select(
+      'id, project_id, task_id, user_id, content, created_at, profiles:user_id(id, email, full_name)'
+    )
     .eq('project_id', normalizedProjectId)
     .eq('task_id', normalizedTaskId)
     .order('created_at', { ascending: true });
@@ -39,7 +41,9 @@ export async function addTaskComment(projectId, taskId, content) {
       task_id: normalizedTaskId,
       content: content.trim(),
     })
-    .select('id, project_id, task_id, user_id, content, created_at')
+    .select(
+      'id, project_id, task_id, user_id, content, created_at, profiles:user_id(id, email, full_name)'
+    )
     .single();
 
   if (error) throw error;

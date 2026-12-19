@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -9,6 +9,9 @@ import {
   ChevronLeft,
   X,
   Pencil,
+  MessageCircle,
+  Send,
+  Trash2,
 } from 'lucide-react';
 import AppShell from '../layouts/AppShell';
 import { useAuth } from '../contexts/AuthContext';
@@ -24,6 +27,11 @@ import {
   getProjectMembers,
   removeProjectMember,
 } from '../services/projectAssignments';
+import {
+  addTaskComment,
+  deleteTaskComment,
+  listTaskComments,
+} from '../services/taskComments';
 
 const subTabs = ['Board', 'List', 'Timeline', 'Files', 'Settings'];
 
@@ -39,9 +47,27 @@ const priorityStyles = {
   Low: 'bg-emerald-50 text-emerald-700 border-emerald-200',
 };
 
+const getKanbanStorageKey = (projectId) =>
+  `prodexa_project_tasks_v1_${projectId}`;
+
+const getStoredKanbanTasks = (projectId) => {
+  try {
+    const raw = localStorage.getItem(getKanbanStorageKey(projectId));
+    if (!raw) return defaultKanbanTasks;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : defaultKanbanTasks;
+  } catch {
+    return defaultKanbanTasks;
+  }
+};
+
+const saveStoredKanbanTasks = (projectId, tasks) => {
+  localStorage.setItem(getKanbanStorageKey(projectId), JSON.stringify(tasks));
+};
+
 export default function ProjectDetails() {
   const { projectId } = useParams();
-  const { profile } = useAuth();
+  const { user, profile } = useAuth();
   const canEdit = canEditWorkspace(profile?.role);
 
   const [projects, setProjects] = useState(() => getStoredProjects());
@@ -49,7 +75,9 @@ export default function ProjectDetails() {
     projects.find((p) => p.id === projectId) || projects[0];
 
   const [activeTab, setActiveTab] = useState('Board');
-  const [tasks, setTasks] = useState(defaultKanbanTasks);
+  const [tasks, setTasks] = useState(() =>
+    getStoredKanbanTasks(projectId)
+  );
   const [addingToColumn, setAddingToColumn] = useState(null);
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskPriority, setNewTaskPriority] = useState('Medium');
@@ -61,6 +89,21 @@ export default function ProjectDetails() {
   const [teamError, setTeamError] = useState('');
   const [selectedMemberId, setSelectedMemberId] = useState('');
   const [updatingMemberId, setUpdatingMemberId] = useState(null);
+  const [commentTask, setCommentTask] = useState(null);
+  const [comments, setComments] = useState([]);
+  const [commentDraft, setCommentDraft] = useState('');
+  const [isCommentsLoading, setIsCommentsLoading] = useState(false);
+  const [isCommentSubmitting, setIsCommentSubmitting] = useState(false);
+  const [deletingCommentId, setDeletingCommentId] = useState(null);
+  const [commentsError, setCommentsError] = useState('');
+
+  useEffect(() => {
+    setTasks(getStoredKanbanTasks(projectId));
+  }, [projectId]);
+
+  useEffect(() => {
+    saveStoredKanbanTasks(projectId, tasks);
+  }, [projectId, tasks]);
 
   const openTeamModal = async () => {
     setIsTeamModalOpen(true);
@@ -135,6 +178,66 @@ export default function ProjectDetails() {
       setTeamError(error.message || 'Unable to remove this team member.');
     } finally {
       setUpdatingMemberId(null);
+    }
+  };
+
+  const openCommentsModal = async (task) => {
+    setCommentTask(task);
+    setComments([]);
+    setCommentDraft('');
+    setCommentsError('');
+    setIsCommentsLoading(true);
+
+    try {
+      const nextComments = await listTaskComments(project.id, task.id);
+      setComments(nextComments);
+    } catch (error) {
+      setCommentsError(error.message || 'Unable to load task comments.');
+    } finally {
+      setIsCommentsLoading(false);
+    }
+  };
+
+  const closeCommentsModal = () => {
+    if (isCommentSubmitting || deletingCommentId) return;
+    setCommentTask(null);
+    setCommentDraft('');
+    setCommentsError('');
+  };
+
+  const handleAddTaskComment = async (event) => {
+    event.preventDefault();
+    if (!commentTask || !commentDraft.trim()) return;
+
+    setCommentsError('');
+    setIsCommentSubmitting(true);
+    try {
+      const comment = await addTaskComment(
+        project.id,
+        commentTask.id,
+        commentDraft
+      );
+      setComments((current) => [...current, comment]);
+      setCommentDraft('');
+    } catch (error) {
+      setCommentsError(error.message || 'Unable to add this comment.');
+    } finally {
+      setIsCommentSubmitting(false);
+    }
+  };
+
+  const handleDeleteTaskComment = async (commentId) => {
+    setCommentsError('');
+    setDeletingCommentId(commentId);
+    try {
+      await deleteTaskComment(commentId);
+      setComments((current) =>
+        current.filter((comment) => comment.id !== commentId)
+      );
+    } catch (error) {
+      setCommentsError(error.message || 'Unable to delete this comment.');
+    } finally {
+      setDeletingCommentId(null);
     }
   };
 
@@ -343,6 +446,15 @@ export default function ProjectDetails() {
                           </div>
 
                           <div className="flex items-center justify-end gap-1.5 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => openCommentsModal(task)}
+                              aria-haspopup="dialog"
+                              className="mr-auto inline-flex items-center gap-1 rounded-lg border border-[#E6E8F0] bg-white px-2 py-1 text-[10px] font-semibold text-[#6E7180] hover:border-[#5B4FE9] hover:text-[#5B4FE9] cursor-pointer"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                              <span>Comments</span>
+                            </button>
                             <button
                               type="button"
                               disabled={col.key === 'todo'}
@@ -569,6 +681,169 @@ export default function ProjectDetails() {
                 </div>
               </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {commentTask && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/35 backdrop-blur-[1px] p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="task-comments-title"
+            className="flex max-h-[85vh] w-full max-w-lg flex-col rounded-3xl border border-[#E6E8F0] bg-white shadow-xl"
+          >
+            <div className="flex items-start justify-between border-b border-[#F0F1F6] px-6 py-5">
+              <div className="min-w-0 pr-3">
+                <h2
+                  id="task-comments-title"
+                  className="text-lg font-extrabold text-[#1E202C]"
+                >
+                  Comments
+                </h2>
+                <p className="mt-0.5 truncate text-xs text-[#6E7180]">
+                  {commentTask.title}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeCommentsModal}
+                disabled={isCommentSubmitting || deletingCommentId !== null}
+                aria-label="Close task comments"
+                className="rounded-lg p-1.5 text-[#6E7180] hover:bg-[#F5F6FA] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {commentsError && (
+              <p
+                role="alert"
+                className="mx-6 mt-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-700"
+              >
+                {commentsError}
+              </p>
+            )}
+
+            <div className="min-h-32 flex-1 space-y-2 overflow-y-auto px-6 py-4">
+              {isCommentsLoading ? (
+                <p role="status" className="py-8 text-center text-xs text-[#6E7180]">
+                  Loading comments...
+                </p>
+              ) : comments.length ? (
+                comments.map((comment) => {
+                  const isOwnComment = comment.user_id === user?.id;
+                  const authorProfile = Array.isArray(comment.profiles)
+                    ? comment.profiles[0]
+                    : comment.profiles;
+                  const authorName =
+                    (isOwnComment ? profile?.full_name : authorProfile?.full_name) ||
+                    authorProfile?.email ||
+                    (isOwnComment ? profile?.email : '') ||
+                    'Workspace member';
+                  const createdDate = comment.created_at
+                    ? new Date(comment.created_at)
+                    : null;
+                  const createdText =
+                    createdDate && !Number.isNaN(createdDate.getTime())
+                      ? createdDate.toLocaleString(undefined, {
+                          dateStyle: 'medium',
+                          timeStyle: 'short',
+                        })
+                      : '';
+                  const initials = authorName
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map((part) => part[0]?.toUpperCase())
+                    .join('');
+
+                  return (
+                    <div
+                      key={comment.id}
+                      className="flex gap-3 rounded-xl border border-[#E6E8F0] bg-[#FAFBFD] px-3 py-3"
+                    >
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#EEF0FF] text-[9px] font-bold text-[#5B4FE9]">
+                        {initials}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-bold text-[#1E202C]">
+                              {authorName}
+                            </p>
+                            {createdText && (
+                              <p className="mt-0.5 text-[10px] text-[#6E7180]">
+                                {createdText}
+                              </p>
+                            )}
+                          </div>
+                          {isOwnComment && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteTaskComment(comment.id)}
+                              disabled={
+                                deletingCommentId !== null || isCommentSubmitting
+                              }
+                              aria-label="Delete comment"
+                              title="Delete comment"
+                              className="shrink-0 rounded-lg p-1.5 text-[#6E7180] hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                            >
+                              {deletingCommentId === comment.id ? (
+                                <span className="block h-3.5 w-3.5 animate-pulse rounded-full bg-red-200" />
+                              ) : (
+                                <Trash2 className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                          )}
+                        </div>
+                        <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-relaxed text-[#45485A]">
+                          {comment.content}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })
+              ) : (
+                <p className="py-8 text-center text-xs text-[#6E7180]">
+                  No comments yet. Start the conversation.
+                </p>
+              )}
+            </div>
+
+            <form
+              onSubmit={handleAddTaskComment}
+              className="border-t border-[#F0F1F6] px-6 py-4"
+            >
+              <label
+                htmlFor="task-comment-content"
+                className="mb-1.5 block text-xs font-semibold text-[#1E202C]"
+              >
+                Add a comment
+              </label>
+              <textarea
+                id="task-comment-content"
+                rows={3}
+                maxLength={5000}
+                value={commentDraft}
+                onChange={(event) => setCommentDraft(event.target.value)}
+                placeholder="Write a comment..."
+                disabled={isCommentSubmitting}
+                className="w-full resize-none rounded-xl border border-[#E6E8F0] bg-[#FAFBFD] px-3.5 py-2.5 text-sm text-[#1E202C] placeholder:text-[#A0A3B1] focus:border-[#5B4FE9] focus:bg-white focus:outline-none disabled:opacity-60"
+              />
+              <div className="mt-2 flex items-center justify-between gap-3">
+                <span className="text-[10px] text-[#6E7180]">
+                  {commentDraft.length}/5000
+                </span>
+                <button
+                  type="submit"
+                  disabled={!commentDraft.trim() || isCommentSubmitting}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#5B4FE9] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#4A3ED6] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  {isCommentSubmitting ? 'Posting...' : 'Post Comment'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
